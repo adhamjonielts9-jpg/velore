@@ -1,0 +1,406 @@
+// ============================================================
+// CRM TIZIMI - Prisma Schema
+// Architecture: Clean Architecture + Repository Pattern
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUM DEFINITIONS
+// ============================================================
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum CustomerStatus {
+  LEAD
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum DealStage {
+  LEAD
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum EntityType {
+  CUSTOMER
+  DEAL
+  TASK
+  MEETING
+  USER
+  FILE
+  ROLE
+  PERMISSION
+}
+
+enum FileEntityType {
+  CUSTOMER
+  DEAL
+  TASK
+  MEETING
+}
+
+// ============================================================
+// MODULES
+// Har bir modul key orqali identifikatsiya qilinadi.
+// Yangi modul qo'shganda faqat seed qilish yetarli.
+// ============================================================
+
+model Module {
+  id          String   @id @default(cuid())
+  key         String   @unique // e.g. "customers", "deals", "tasks"
+  name        String   // e.g. "Mijozlar", "Bitimlar"
+  description String?
+  icon        String?  // frontend icon nomi
+  order       Int      @default(0) // menyu tartibi
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rolePermissions RolePermission[]
+
+  @@map("modules")
+}
+
+// ============================================================
+// ROLES
+// ============================================================
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isSystem    Boolean  @default(false) // Super Admin roli o'chirib bo'lmaydi
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  permissions RolePermission[]
+  userRoles   UserRole[]
+
+  @@map("roles")
+}
+
+// ============================================================
+// ROLE PERMISSIONS (Dynamic Permission System)
+// Permission kod ichida emas, DB da saqlanadi
+// ============================================================
+
+model RolePermission {
+  id       String  @id @default(cuid())
+  roleId   String
+  moduleId String
+  canView  Boolean @default(false)
+  canCreate Boolean @default(false)
+  canEdit  Boolean @default(false)
+  canDelete Boolean @default(false)
+
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, moduleId])
+  @@index([roleId])
+  @@map("role_permissions")
+}
+
+// ============================================================
+// USERS
+// ============================================================
+
+model User {
+  id           String     @id @default(cuid())
+  username     String     @unique
+  passwordHash String
+  fullName     String
+  department   String?
+  avatarUrl    String?
+  status       UserStatus @default(ACTIVE)
+  isSuperAdmin Boolean    @default(false)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  // Relations
+  userRoles       UserRole[]
+  refreshTokens   RefreshToken[]
+  ownedCustomers  Customer[]      @relation("CustomerOwner")
+  assignedTasks   Task[]          @relation("TaskAssignee")
+  createdTasks    Task[]          @relation("TaskCreator")
+  createdMeetings Meeting[]
+  meetingAttendees MeetingAttendee[]
+  activityLogs    ActivityLog[]
+  uploadedFiles   File[]
+  customerTimelines CustomerTimeline[]
+  ownedDeals      Deal[]
+
+  @@index([username])
+  @@index([status])
+  @@map("users")
+}
+
+// ============================================================
+// USER ROLES (M:M)
+// ============================================================
+
+model UserRole {
+  id        String   @id @default(cuid())
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@map("user_roles")
+}
+
+// ============================================================
+// REFRESH TOKENS
+// Token rotation pattern ishlatiladi
+// ============================================================
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  isRevoked Boolean  @default(false)
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ============================================================
+// CUSTOMERS
+// ============================================================
+
+model Customer {
+  id        String         @id @default(cuid())
+  fullName  String
+  company   String?
+  phone     String?
+  address   String?
+  status    CustomerStatus @default(LEAD)
+  tags      String[]       @default([])
+  notes     String?
+  ownerId   String
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  owner     User               @relation("CustomerOwner", fields: [ownerId], references: [id])
+  deals     Deal[]
+  tasks     Task[]
+  timelines CustomerTimeline[]
+  files     File[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([company])
+  @@map("customers")
+}
+
+// ============================================================
+// CUSTOMER TIMELINE
+// Har bir amal avtomatik saqlanadi
+// ============================================================
+
+model CustomerTimeline {
+  id          String   @id @default(cuid())
+  customerId  String
+  userId      String
+  action      String   // e.g. "CREATED", "CALLED", "STATUS_CHANGED"
+  description String?
+  meta        Json?    // qo'shimcha ma'lumotlar
+  createdAt   DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@index([customerId])
+  @@index([createdAt])
+  @@map("customer_timelines")
+}
+
+// ============================================================
+// DEALS (Sales Pipeline)
+// ============================================================
+
+model Deal {
+  id          String    @id @default(cuid())
+  title       String
+  value       Decimal   @default(0) @db.Decimal(15, 2)
+  currency    String    @default("UZS")
+  stage       DealStage @default(LEAD)
+  probability Int       @default(0) // 0-100%
+  expectedCloseDate DateTime?
+  notes       String?
+  customerId  String
+  ownerId     String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  owner    User     @relation(fields: [ownerId], references: [id])
+  tasks    Task[]
+  files    File[]
+
+  @@index([customerId])
+  @@index([ownerId])
+  @@index([stage])
+  @@map("deals")
+}
+
+// ============================================================
+// TASKS
+// ============================================================
+
+model Task {
+  id          String     @id @default(cuid())
+  title       String
+  description String?
+  dueDate     DateTime?
+  priority    Priority   @default(MEDIUM)
+  status      TaskStatus @default(TODO)
+  reminderAt  DateTime?
+  customerId  String?
+  dealId      String?
+  assignedToId String
+  createdById  String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  deal       Deal?     @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  assignedTo User      @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  createdBy  User      @relation("TaskCreator", fields: [createdById], references: [id])
+
+  @@index([assignedToId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("tasks")
+}
+
+// ============================================================
+// MEETINGS
+// ============================================================
+
+model Meeting {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  dateTime    DateTime
+  location    String?
+  onlineLink  String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User              @relation(fields: [createdById], references: [id])
+  attendees MeetingAttendee[]
+
+  @@index([dateTime])
+  @@index([createdById])
+  @@map("meetings")
+}
+
+// ============================================================
+// MEETING ATTENDEES (M:M)
+// ============================================================
+
+model MeetingAttendee {
+  id        String   @id @default(cuid())
+  meetingId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@map("meeting_attendees")
+}
+
+// ============================================================
+// FILES
+// ============================================================
+
+model File {
+  id         String         @id @default(cuid())
+  filename   String         // asl nom
+  storedName String         // saqlangan nom (unique)
+  path       String
+  mimeType   String
+  size       Int            // bytes
+  entityType FileEntityType
+  entityId   String
+  uploadedById String
+  createdAt  DateTime       @default(now())
+
+  uploadedBy User     @relation(fields: [uploadedById], references: [id])
+  customer   Customer? @relation(fields: [entityId], references: [id], map: "file_customer_fk")
+  deal       Deal?     @relation(fields: [entityId], references: [id], map: "file_deal_fk")
+
+  @@index([entityType, entityId])
+  @@index([uploadedById])
+  @@map("files")
+}
+
+// ============================================================
+// ACTIVITY LOG
+// Tizimda bajariladigan har bir muhim amal yozib boriladi
+// ============================================================
+
+model ActivityLog {
+  id         String     @id @default(cuid())
+  userId     String?    // null bo'lishi mumkin (tizim amallari)
+  action     String     // e.g. "CREATE_CUSTOMER", "DELETE_DEAL"
+  entityType EntityType?
+  entityId   String?
+  description String?
+  ipAddress  String?
+  userAgent  String?
+  meta       Json?      // qo'shimcha context
+  createdAt  DateTime   @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
