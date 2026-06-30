@@ -96,7 +96,7 @@ export class FilesService {
     });
   }
 
-  async getFilePath(id: string, actorId: string): Promise<string> {
+  async getFilePath(id: string, _actorId: string): Promise<string> {
     const file = await prisma.file.findUnique({ where: { id } });
     if (!file) throw new NotFoundError('Fayl');
 

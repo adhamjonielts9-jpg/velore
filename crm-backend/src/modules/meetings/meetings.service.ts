@@ -85,8 +85,8 @@ export class MeetingsService {
     const meeting = await prisma.meeting.findUnique({ where: { id } });
     if (!meeting) throw new NotFoundError('Uchrashuv');
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const m = await tx.meeting.update({
+    await prisma.$transaction(async (tx) => {
+      await tx.meeting.update({
         where: { id },
         data: {
           ...(dto.title !== undefined ? { title: dto.title } : {}),
@@ -103,8 +103,6 @@ export class MeetingsService {
           data: dto.attendeeIds.map((userId) => ({ meetingId: id, userId })),
         });
       }
-
-      return m;
     });
 
     await logActivity({ userId: actorId, action: 'UPDATE_MEETING', entityType: 'MEETING', entityId: id, description: `Uchrashuv yangilandi: ${meeting.title}`, req });

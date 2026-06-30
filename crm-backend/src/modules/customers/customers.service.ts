@@ -3,7 +3,7 @@
 // ============================================================
 
 import { prisma } from '../../database/prisma/prisma.client';
-import { NotFoundError, ForbiddenError } from '../../common/errors/app.error';
+import { NotFoundError } from '../../common/errors/app.error';
 import { CreateCustomerDto, UpdateCustomerDto, CustomerQueryDto } from './dto/customer.dto';
 import { logActivity } from '../../common/utils/activity-log.util';
 import { getPaginationMeta, getPaginationSkip } from '../../common/utils/pagination.util';

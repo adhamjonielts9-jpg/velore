@@ -28,16 +28,15 @@ export async function logActivity(params: LogActivityParams): Promise<void> {
         entityId: params.entityId ?? null,
         description: params.description ?? null,
         ipAddress: params.req
-          ? (params.req.headers['x-forwarded-for'] as string)?.split(',')[0] ??
+          ? ((params.req.headers['x-forwarded-for'] as string)?.split(',')[0] ??
             params.req.socket.remoteAddress ??
-            null
+            null)
           : null,
         userAgent: params.req?.headers['user-agent'] ?? null,
-        meta: params.meta ?? null,
+        meta: params.meta !== undefined ? (params.meta as object) : undefined,
       },
     });
   } catch (err) {
-    // Activity log xatosi asosiy jarayonni to'xtatamaslik kerak
     logger.error('Activity log yozishda xato:', err);
   }
 }
